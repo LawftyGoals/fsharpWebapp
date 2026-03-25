@@ -7,6 +7,7 @@ open FsToolkit.ErrorHandling
 open Npgsql.FSharp
 open Giraffe
 open System.IO
+open System.Text.Json
 
 
 type CustomerAccount = {
@@ -14,8 +15,14 @@ type CustomerAccount = {
     name: string
     email: string
     passwd_hash: string
-    deleted: bool
 }
+
+type CustomerErrors =
+       | CustomersNotFound
+       
+       member this.Description =
+           match this with
+           | CustomersNotFound -> "No customers from query call."
 
 [<CLIMutable>]
 type Connection = {
@@ -36,49 +43,45 @@ type Config = {
 }
 
 
-let fetchConfiguration () =
-        ConfigurationBuilder()
-            .SetBasePath(Directory.GetCurrentDirectory())
-            .AddJsonFile("appsettings.Development.json", optional = true, reloadOnChange = true)
-            .AddEnvironmentVariables()
-            .Build()
-            .Get<Config>()
+let fetchConfiguration =
+    ConfigurationBuilder().SetBasePath(Directory.GetCurrentDirectory()).AddJsonFile("appsettings.Development.json", optional = true, reloadOnChange = true).AddEnvironmentVariables().Build().Get<Config>()
 
+let getDefaultConnectionString =
+    fetchConfiguration.ConnectionStrings.DefaultConnection
 
-let connectionString = fetchConfiguration().ConnectionStrings
-
-
-printfn $"str {connectionString}"
-
-let cstr =
-    Sql.host "localhost"
-    |> Sql.database "coffe_chain"
-    |> Sql.username "postgres"
-    |> Sql.password "password"
-    |> Sql.port 5432
-    |> Sql.formatConnectionString
-
-let getAllCustomers (cntstr: string) = 
-    cntstr
-    |> Sql.connect
-    |> Sql.query "SELECT * FROM customers.accounts"
-    |> Sql.executeAsync (fun read ->
-        {
-            id = read.int "id"
-            name = read.text "name"
-            email = read.text "email"
-            passwd_hash = read.text "passwd_hash"
-            deleted = read.bool "deleted"
-
-        })
-
+let getAllCustomers=
+    task {
+        let! customers =
+            getDefaultConnectionString
+            |> Sql.connect
+            |> Sql.query "SELECT id,name,email,passwd_hash FROM customers.accounts"
+            |> Sql.executeAsync (fun read ->
+                {
+                    id = read.int "id"
+                    name = read.text "name"
+                    email = read.text "email"
+                    passwd_hash = read.text "passwd_hash"
+                })
+            
+        if customers.IsEmpty then
+            return None
+        else
+            return Some customers
+            
+        
+        
+    }
 
 let customers next (ctx:HttpContext) =
     task {
-        let! custs = getAllCustomers connectionString.DefaultConnection
-        let first = custs[0].name
-
-        return! text first next ctx
+        let! customers =
+            getAllCustomers
+        let validCustomers =
+            customers
+            |> Result.requireSome CustomersNotFound
+        match validCustomers with
+        | Error errorCode -> return! RequestErrors.BAD_REQUEST errorCode.Description next ctx
+        | Ok validCustomers -> return! json validCustomers next ctx
     }
 
 let sayHello next (ctx: HttpContext) =
