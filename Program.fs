@@ -44,7 +44,12 @@ type Config = {
 
 
 let fetchConfiguration =
-    ConfigurationBuilder().SetBasePath(Directory.GetCurrentDirectory()).AddJsonFile("appsettings.Development.json", optional = true, reloadOnChange = true).AddEnvironmentVariables().Build().Get<Config>()
+    ConfigurationBuilder()
+        .SetBasePath(Directory.GetCurrentDirectory())
+        .AddJsonFile("appsettings.json", optional = true, reloadOnChange = true)
+        .AddEnvironmentVariables()
+        .Build()
+        .Get<Config>()
 
 let getDefaultConnectionString =
     fetchConfiguration.ConnectionStrings.DefaultConnection
@@ -98,6 +103,8 @@ let giraffeApp =
 
 let builder = WebApplication.CreateBuilder()
 builder.Services.AddGiraffe() |> ignore
+let defaultConnectionStr = builder.Configuration.GetValue<string>("ConnectionStrings:DefaultConnection")
+
 
 let app = builder.Build()
 app.UseGiraffe giraffeApp
