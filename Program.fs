@@ -1,11 +1,14 @@
-﻿
+﻿module fsharpWebapp.Program
 open System
+open System.Data
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.Configuration
 open FsToolkit.ErrorHandling
+open Microsoft.Extensions.DependencyInjection
 open Npgsql.FSharp
 open Giraffe
+open DBService
 open System.IO
 open System.Text.Json
 
@@ -42,7 +45,7 @@ type Config = {
     ConnectionStrings: DefaultConnectionSTR
 }
 
-
+(*
 let fetchConfiguration =
     ConfigurationBuilder()
         .SetBasePath(Directory.GetCurrentDirectory())
@@ -76,11 +79,11 @@ let getAllCustomers=
         
         
     }
-
+*)
 let customers next (ctx:HttpContext) =
     task {
         let! customers =
-            getAllCustomers
+            ctx.GetService<DBService>().getCustomers()
         let validCustomers =
             customers
             |> Result.requireSome CustomersNotFound
@@ -102,8 +105,19 @@ let giraffeApp =
 
 
 let builder = WebApplication.CreateBuilder()
-builder.Services.AddGiraffe() |> ignore
+
 let defaultConnectionStr = builder.Configuration.GetValue<string>("ConnectionStrings:DefaultConnection")
+
+let sqlProps =
+    defaultConnectionStr
+    |> Sql.connect
+    
+
+builder.Services
+    .AddGiraffe()
+    .AddSingleton(sqlProps)
+    .AddScoped<DBService>()
+    |> ignore
 
 
 let app = builder.Build()
