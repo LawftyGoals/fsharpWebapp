@@ -1,6 +1,4 @@
 ﻿module fsharpWebapp.Program
-open System
-open System.Data
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.Configuration
@@ -9,77 +7,16 @@ open Microsoft.Extensions.DependencyInjection
 open Npgsql.FSharp
 open Giraffe
 open DBService
-open System.IO
-open System.Text.Json
-
-
-type CustomerAccount = {
-    id: int
-    name: string
-    email: string
-    passwd_hash: string
-}
 
 type CustomerErrors =
        | CustomersNotFound
+       | CustomerNotFound
        
        member this.Description =
            match this with
            | CustomersNotFound -> "No customers from query call."
+           | CustomerNotFound -> "No customer from query call"
 
-[<CLIMutable>]
-type Connection = {
-    Host:string
-    Port: int16
-    Database: string
-    Username: string
-    Password: string
-}
-
-[<CLIMutable>]
-type DefaultConnectionSTR = {
-    DefaultConnection: string
-}
-[<CLIMutable>]
-type Config = {
-    ConnectionStrings: DefaultConnectionSTR
-}
-
-(*
-let fetchConfiguration =
-    ConfigurationBuilder()
-        .SetBasePath(Directory.GetCurrentDirectory())
-        .AddJsonFile("appsettings.json", optional = true, reloadOnChange = true)
-        .AddEnvironmentVariables()
-        .Build()
-        .Get<Config>()
-
-let getDefaultConnectionString =
-    fetchConfiguration.ConnectionStrings.DefaultConnection
-
-let getAllCustomers=
-    task {
-        let! customers =
-            getDefaultConnectionString
-            |> Sql.connect
-            |> Sql.query "SELECT id,name,email,passwd_hash FROM customers.accounts"
-            |> Sql.executeAsync (fun read ->
-                {
-                    id = read.int "id"
-                    name = read.text "name"
-                    email = read.text "email"
-                    passwd_hash = read.text "passwd_hash"
-                })
-            
-        if customers.IsEmpty then
-            return None
-        else
-            return Some customers
-            
-        
-        
-    }
-*)
 let customers next (ctx:HttpContext) =
     task {
         let! customers =
@@ -92,6 +29,16 @@ let customers next (ctx:HttpContext) =
         | Ok validCustomers -> return! json validCustomers next ctx
     }
 
+let customer id next (ctx:HttpContext) =
+    task {
+        let! customer = ctx.GetService<DBService>().getCustomerById(id)
+        
+        let validCustomer = customer |> Result.requireSome CustomerNotFound
+        match validCustomer with
+        | Error errorCode -> return! RequestErrors.BAD_REQUEST errorCode.Description next ctx
+        | Ok validCustomer -> return! json validCustomer next ctx
+    }
+
 let sayHello next (ctx: HttpContext) =
     let txt =  "Hello world" 
     text txt next ctx
@@ -101,6 +48,7 @@ let giraffeApp =
         [
             GET >=> route "/" >=> sayHello
             GET >=> route "/customers" >=> customers
+            GET >=> routef "/customer/%i"  customer
         ]
 
 
