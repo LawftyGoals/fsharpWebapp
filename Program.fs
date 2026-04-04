@@ -29,14 +29,25 @@ let customers next (ctx:HttpContext) =
         | Ok validCustomers -> return! json validCustomers next ctx
     }
 
-let customer id next (ctx:HttpContext) =
+let customer next (ctx:HttpContext) =
     task {
-        let! customer = ctx.GetService<DBService>().getCustomerById(id)
+        let customerId =
+            ctx.TryGetQueryStringValue "id"
+            |> Result.requireSome "No customer Id included"
+            |> Result.bind (fun result ->
+                match System.Int32.TryParse result with
+                | true, id -> Ok id
+                | _ -> Error "Customer Id must be a valid string")
         
-        let validCustomer = customer |> Result.requireSome CustomerNotFound
-        match validCustomer with
-        | Error errorCode -> return! RequestErrors.BAD_REQUEST errorCode.Description next ctx
-        | Ok validCustomer -> return! json validCustomer next ctx
+        match customerId with
+        | Error msg -> return! RequestErrors.BAD_REQUEST msg next ctx
+        | Ok id ->
+            let! customer = ctx.GetService<DBService>().getCustomerById(id)
+                
+            let validCustomer = customer |> Result.requireSome CustomerNotFound
+            match validCustomer with
+            | Error errorCode -> return! RequestErrors.BAD_REQUEST errorCode.Description next ctx
+            | Ok validCustomer -> return! json validCustomer next ctx
     }
 
 let sayHello next (ctx: HttpContext) =
@@ -48,7 +59,7 @@ let giraffeApp =
         [
             GET >=> route "/" >=> sayHello
             GET >=> route "/customers" >=> customers
-            GET >=> routef "/customer/%i"  customer
+            GET >=> route "/customer" >=> customer
         ]
 
 
